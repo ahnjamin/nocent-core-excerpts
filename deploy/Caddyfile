@@ -1,0 +1,29 @@
+# 앞단: 443 을 받아 사이트(3000)·게임 호스트(3100)로 나눈다. setup.sh 가 /etc/caddy/Caddyfile 로 복사한다
+# SITE_DOMAIN, GAME_DOMAIN 은 /etc/default/caddy 에서 읽는다
+#
+# 사이트: Cloudflare 에서 "DNS only"(회색 구름). 인증서는 Caddy 가 Let's Encrypt 로 알아서 받는다.
+#   (Cloudflare 무료 프록시는 올리기 한 번에 100MB 까지라 200MB zip 이 막힌다)
+# 게임: Cloudflare 에서 "Proxied"(주황 구름), SSL 모드 Full (strict).
+#   *.<게임 도메인> 은 Cloudflare 무료 인증서로 덮이고, 서버에는 Cloudflare Origin 인증서(15년)를 둔다.
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	# https 로만 오게 (퍼가기 막기 등 나머지 보안 헤더는 Next 가 붙인다: next.config.ts)
+	header Strict-Transport-Security "max-age=31536000"
+	header -Server
+	reverse_proxy 127.0.0.1:3000
+}
+
+# 사이트 주소는 하나로: 로그인·결제·SDK 가 주소가 정확히 같은지 본다
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}
+
+# INNOCENT (innocent.<사이트 도메인>). deploy/innocent/setup.sh 를 돌린 서버에만 파일이 있다. 없으면 건너뛴다
+import /etc/caddy/innocent.caddy*
+
+{$GAME_DOMAIN}, *.{$GAME_DOMAIN} {
+	tls /etc/caddy/certs/games.pem /etc/caddy/certs/games.key
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3100
+}
